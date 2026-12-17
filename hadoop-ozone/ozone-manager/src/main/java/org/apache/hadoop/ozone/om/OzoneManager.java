@@ -4333,6 +4333,11 @@ public final class OzoneManager extends ServiceRuntimeInfoImpl
       return null;
     }
 
+    final UserGroupInformation ugi = ProtobufRpcEngine.Server.getRemoteUser();
+    // Ozone admins and the user themselves see all tenants, tenant admins only the tenants they administer.
+    final boolean canSeeAllTenants = isAdmin(ugi) || (ugi != null
+        && (userPrincipal.equals(ugi.getShortUserName()) || userPrincipal.equals(ugi.getUserName())));
+
     final List<ExtendedUserAccessIdInfo> accessIdInfoList = new ArrayList<>();
 
     // Won't iterate cache here for a similar reason as in OM#listTenant
@@ -4342,10 +4347,8 @@ public final class OzoneManager extends ServiceRuntimeInfoImpl
     // Retrieve the list of accessIds associated to this user principal
     final OmDBUserPrincipalInfo kerberosPrincipalInfo =
         metadataManager.getPrincipalToAccessIdsTable().get(userPrincipal);
-    if (kerberosPrincipalInfo == null) {
-      return null;
-    }
-    final Set<String> accessIds = kerberosPrincipalInfo.getAccessIds();
+    final Set<String> accessIds = kerberosPrincipalInfo == null
+        ? Collections.emptySet() : kerberosPrincipalInfo.getAccessIds();
 
     final Map<String, String> auditMap = new LinkedHashMap<>();
     auditMap.put("userPrincipal", userPrincipal);
@@ -4363,6 +4366,9 @@ public final class OzoneManager extends ServiceRuntimeInfoImpl
           return;
         }
         assert (accessIdInfo.getUserPrincipal().equals(userPrincipal));
+        if (!canSeeAllTenants && !multiTenantManager.isTenantAdmin(ugi, accessIdInfo.getTenantId(), false)) {
+          return;
+        }
         accessIdInfoList.add(ExtendedUserAccessIdInfo.newBuilder()
             .setUserPrincipal(userPrincipal)
             .setAccessId(accessId)
@@ -4380,6 +4386,17 @@ public final class OzoneManager extends ServiceRuntimeInfoImpl
         auditMap.remove("accessId");
       }
     });
+
+    // Same response for an unknown user as for a user in no tenant the caller administers
+    if (!canSeeAllTenants && accessIdInfoList.isEmpty()) {
+      final OMException omEx = new OMException("Only Ozone admins, tenant admins of the user's tenants and the user "
+          + "themselves are allowed to get tenant user info.", PERMISSION_DENIED);
+      AUDIT.logReadFailure(buildAuditMessageForFailure(OMAction.TENANT_GET_USER_INFO, auditMap, omEx));
+      throw omEx;
+    }
+    if (kerberosPrincipalInfo == null) {
+      return null;
+    }
 
     AUDIT.logReadSuccess(buildAuditMessageForSuccess(
         OMAction.TENANT_GET_USER_INFO, auditMap));

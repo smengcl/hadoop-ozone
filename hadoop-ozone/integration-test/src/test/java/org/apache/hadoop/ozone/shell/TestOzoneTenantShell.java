@@ -1026,6 +1026,64 @@ public class TestOzoneTenantShell {
   }
 
   @Test
+  public void testUserInfoAsNonAdmin() throws IOException, InterruptedException {
+    final String tenant1 = "tenant-user-info-1";
+    final String tenant2 = "tenant-user-info-2";
+    final UserGroupInformation ugiErin = UserGroupInformation.createUserForTesting("erin", new String[] {"usergroup"});
+    final UserGroupInformation ugiGrace =
+        UserGroupInformation.createUserForTesting("grace", new String[] {"usergroup"});
+
+    // erin and frank in tenant1, frank and grace in tenant2, grace is an admin of tenant2
+    for (String[] args : new String[][] {
+        {"create", tenant1}, {"create", tenant2},
+        {"user", "assign", "erin", "--tenant=" + tenant1},
+        {"user", "assign", "frank", "--tenant=" + tenant1},
+        {"user", "assign", "frank", "--tenant=" + tenant2},
+        {"user", "assign", "grace", "--tenant=" + tenant2},
+        {"user", "assign-admin", tenant2 + "$grace", "--tenant=" + tenant2, "--delegated=false"}}) {
+      assertEquals(0, executeHA(tenantShell, args));
+    }
+
+    ugiErin.doAs((PrivilegedExceptionAction<Void>) () -> {
+      // A user can get their own info
+      assertEquals(0, executeHA(tenantShell, new String[] {"user", "info", "erin"}));
+      checkOutput(out, "User 'erin' is assigned to:\n"
+          + "- Tenant '" + tenant1 + "' with accessId '" + tenant1 + "$erin'\n", true);
+
+      // but not another user's info, and the same for a user that does not exist
+      for (String user : new String[] {"frank", "unknown-user"}) {
+        assertNotEquals(0, executeHA(tenantShell, new String[] {"user", "info", user}));
+        checkOutput(out, "", true);
+        checkOutput(err, "Only Ozone admins, tenant admins of the user's tenants", false);
+      }
+      return null;
+    });
+
+    // A tenant admin only sees the user's assignments in the tenants it administers
+    ugiGrace.doAs((PrivilegedExceptionAction<Void>) () -> {
+      assertEquals(0, executeHA(tenantShell, new String[] {"user", "info", "frank"}));
+      checkOutput(out, "User 'frank' is assigned to:\n"
+          + "- Tenant '" + tenant2 + "' with accessId '" + tenant2 + "$frank'\n", true);
+
+      assertNotEquals(0, executeHA(tenantShell, new String[] {"user", "info", "erin"}));
+      checkOutput(out, "", true);
+      checkOutput(err, "Only Ozone admins, tenant admins of the user's tenants", false);
+      return null;
+    });
+
+    // Clean up
+    for (String[] args : new String[][] {
+        {"user", "revoke-admin", tenant2 + "$grace"},
+        {"user", "revoke", tenant1 + "$erin"}, {"user", "revoke", tenant1 + "$frank"},
+        {"user", "revoke", tenant2 + "$frank"}, {"user", "revoke", tenant2 + "$grace"},
+        {"delete", tenant1}, {"delete", tenant2}}) {
+      assertEquals(0, executeHA(tenantShell, args));
+    }
+    deleteVolume(tenant1);
+    deleteVolume(tenant2);
+  }
+
+  @Test
   public void testCreateTenantOnExistingVolume() throws IOException {
     final String testVolume = "existing-volume-1";
     int exitC = execute(ozoneSh, new String[] {"volume", "create", testVolume});
