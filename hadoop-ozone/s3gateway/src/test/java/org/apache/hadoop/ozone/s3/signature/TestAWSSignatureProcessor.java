@@ -61,6 +61,18 @@ public class TestAWSSignatureProcessor {
   }
 
   @Test
+  public void testRepeatedHeaderValuesAreJoined() {
+    MultivaluedMap<String, String> rawHeaders = new MultivaluedHashMap<>();
+    rawHeaders.add("x-amz-meta-a", "1");
+    rawHeaders.add("x-amz-meta-a", "2");
+
+    AWSSignatureProcessor.LowerCaseKeyStringMap headers =
+        AWSSignatureProcessor.LowerCaseKeyStringMap.fromHeaderMap(rawHeaders);
+
+    assertEquals("1,2", headers.get("x-amz-meta-a"));
+  }
+
+  @Test
   public void testOutOfRangeExpiresPreSignedUrlReturns403() throws Exception {
     // A pre-signed URL whose X-Amz-Expires is out of range must be rejected
     // with 403 AccessDenied, not 400 MalformedHeader.

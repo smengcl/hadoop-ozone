@@ -251,12 +251,12 @@ public class AWSSignatureProcessor implements SignatureProcessor {
       for (Entry<String, List<String>> headerEntry : rawHeaders.entrySet()) {
         if (!headerEntry.getValue().isEmpty()) {
           String headerKey = headerEntry.getKey();
+          String headerValue = String.join(",", headerEntry.getValue());
           if (headers.containsKey(headerKey)) {
             //multiple headers from the same type are combined
-            headers.put(headerKey,
-                headers.get(headerKey) + "," + headerEntry.getValue().get(0));
+            headers.put(headerKey, headers.get(headerKey) + "," + headerValue);
           } else {
-            headers.put(headerKey, headerEntry.getValue().get(0));
+            headers.put(headerKey, headerValue);
           }
         }
       }
