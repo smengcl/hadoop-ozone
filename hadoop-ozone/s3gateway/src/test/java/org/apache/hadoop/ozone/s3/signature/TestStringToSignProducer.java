@@ -23,6 +23,7 @@ import static org.apache.hadoop.ozone.s3.exception.S3ErrorTable.S3_AUTHINFO_CREA
 import static org.apache.hadoop.ozone.s3.signature.SignatureProcessor.DATE_FORMATTER;
 import static org.apache.hadoop.ozone.s3.util.S3Consts.UNSIGNED_PAYLOAD;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -410,5 +411,32 @@ public class TestStringToSignProducer {
     }
 
     assertEquals(expectedResult, actualResult);
+  }
+
+  private static Stream<Arguments> testSignedHeaderNamesInput() {
+    return Stream.of(
+        arguments("host;x-amz-meta-a", "x-amz-meta-a", "x-amz-meta-b:", true),
+        arguments("host;x-amz-meta-a-x-amz-meta-b", "x-amz-meta-a-x-amz-meta-b", "a", true),
+        arguments("x-amz-meta-a;x-amz-meta-b", "x-amz-meta-a", "host:", true),
+        arguments("host;x-amz-meta-a;x-amz-meta-b", "x-amz-meta-a", "x-amz-meta-b:", false)
+    );
+  }
+
+  @ParameterizedTest
+  @MethodSource("testSignedHeaderNamesInput")
+  public void testSignedHeaderNames(String signedHeaders, String otherHeader, String otherValue, boolean expectError) {
+    final Map<String, String> headers = new HashMap<>();
+    headers.put("host", "example.com");
+    headers.put("x-amz-meta-b", "b");
+    headers.put(otherHeader, otherValue);
+
+    if (expectError) {
+      OS3Exception e = assertThrows(OS3Exception.class, () -> StringToSignProducer.buildCanonicalRequest(
+          "PUT", "/bucket/key", signedHeaders, headers, new HashMap<>(), UNSIGNED_PAYLOAD));
+      assertEquals(S3_AUTHINFO_CREATION_ERROR.getCode(), e.getCode());
+    } else {
+      StringToSignProducer.buildCanonicalRequest(
+          "PUT", "/bucket/key", signedHeaders, headers, new HashMap<>(), UNSIGNED_PAYLOAD);
+    }
   }
 }

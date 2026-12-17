@@ -32,8 +32,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.ws.rs.container.ContainerRequestContext;
 import javax.ws.rs.core.MultivaluedMap;
 import org.apache.commons.codec.binary.Hex;
@@ -187,7 +189,7 @@ public final class StringToSignProducer {
       }
     }
 
-    validateCanonicalHeaders(canonicalHeaders.toString(), headers);
+    validateCanonicalHeaders(signedHeaders, headers);
 
     return method + NEWLINE
         + canonicalUri + NEWLINE
@@ -255,14 +257,18 @@ public final class StringToSignProducer {
    * Any x-amz-* headers that you plan to include
    * in your request must also be added.
    *
-   * @param canonicalHeaders
+   * @param signedHeaders
    * @param headers
    */
   private static void validateCanonicalHeaders(
-      String canonicalHeaders,
+      String signedHeaders,
       Map<String, String> headers)
       throws OS3Exception {
-    if (!canonicalHeaders.contains(HOST + ":")) {
+    Set<String> signedHeaderNames = new HashSet<>();
+    for (String header : StringUtils.split(signedHeaders, ';')) {
+      signedHeaderNames.add(header.toLowerCase());
+    }
+    if (!signedHeaderNames.contains(HOST)) {
       LOG.error("The SignedHeaders list must include HTTP Host header");
       throw newError(S3_AUTHINFO_CREATION_ERROR);
     }
@@ -270,7 +276,7 @@ public final class StringToSignProducer {
       if (!header.startsWith("x-amz-")) {
         continue;
       }
-      if (!(canonicalHeaders.contains(header + ":"))) {
+      if (!signedHeaderNames.contains(header)) {
         // According to AWS Signature V4 documentation using Authorization Header
         // https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
         // The x-amz-content-sha256 header is not required for CanonicalHeaders
