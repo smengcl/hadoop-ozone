@@ -18,6 +18,7 @@
 package org.apache.hadoop.hdds.server.http;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -32,22 +33,27 @@ import org.apache.log4j.WriterAppender;
 public class LogStreamServlet extends HttpServlet {
 
   private static final String PATTERN = "%d [%p|%c|%C{1}] %m%n";
+  private static final long POLL_INTERVAL_MS = 1000;
 
   @Override
   protected void doGet(HttpServletRequest req, HttpServletResponse resp)
       throws IOException {
+    if (!HttpServer2.hasAdministratorAccess(getServletContext(), req, resp)) {
+      return;
+    }
 
-    WriterAppender appender =
-        new WriterAppender(new PatternLayout(PATTERN), resp.getWriter());
+    PrintWriter writer = resp.getWriter();
+    WriterAppender appender = new WriterAppender(new PatternLayout(PATTERN), writer);
     appender.setThreshold(Level.TRACE);
 
     try {
       Logger.getRootLogger().addAppender(appender);
-      try {
-        Thread.sleep(Integer.MAX_VALUE);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
+      // checkError() turns true once a write to the client has failed, e.g. the next log line after it left
+      while (!writer.checkError()) {
+        Thread.sleep(POLL_INTERVAL_MS);
       }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     } finally {
       Logger.getRootLogger().removeAppender(appender);
     }
